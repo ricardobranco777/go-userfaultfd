@@ -112,6 +112,7 @@ func TestHasIoctl(t *testing.T) {
 		{_UFFDIO_API, true},
 		{_UFFDIO_REGISTER, true},
 		{_UFFDIO_UNREGISTER, true},
+		{-1, false}, // fallback value for ioctls missing from build headers
 	}
 
 	for _, tt := range tests {
@@ -337,7 +338,7 @@ func setupRWP(t *testing.T, features uint64) (*Uffd, []byte) {
 	}
 	t.Cleanup(func() { _ = u.Unregister(addr, pageSize) })
 
-	if reg.Ioctls&(1<<_UFFDIO_RWPROTECT) == 0 {
+	if reg.Ioctls&ioctlBit(_UFFDIO_RWPROTECT) == 0 {
 		t.Fatalf("UFFDIO_RWPROTECT not available for registered range: ioctls=%#x", reg.Ioctls)
 	}
 

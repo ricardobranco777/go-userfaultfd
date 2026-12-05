@@ -129,7 +129,18 @@ func (u *Uffd) String() string {
 
 // Returns true if ioctl is available.
 func (u *Uffd) HasIoctl(ioctl int) bool {
-	return ioctl != -1 && u.api.Ioctls&(1<<ioctl) != 0
+	return u.api.Ioctls&ioctlBit(ioctl) != 0
+}
+
+// ioctlBit returns the bit for an _UFFDIO_* ioctl number in an Ioctls mask.
+// The _UFFDIO_* constants are -1 when the build headers lack them, and a
+// constant shift by a negative count does not compile, so always use this
+// instead of writing 1<<_UFFDIO_FOO directly.
+func ioctlBit(ioctl int) uint64 {
+	if ioctl < 0 {
+		return 0
+	}
+	return 1 << ioctl
 }
 
 // Continue resolves a minor page fault.
