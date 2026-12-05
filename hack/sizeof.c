@@ -19,6 +19,8 @@ int main(void)
 	PRINT_VAL(UFFDIO_WRITEPROTECT);
 	PRINT_VAL(UFFDIO_CONTINUE);
 	PRINT_VAL(UFFDIO_POISON);
+	PRINT_VAL(UFFDIO_RWPROTECT);
+	PRINT_VAL(UFFDIO_SET_MODE);
 	PRINT_SIZE(uffd_msg);
 	PRINT_SIZE(uffdio_api);
 	PRINT_SIZE(uffdio_range);
@@ -29,6 +31,8 @@ int main(void)
 	PRINT_SIZE(uffdio_continue);
 	PRINT_SIZE(uffdio_poison);
 	PRINT_SIZE(uffdio_move);
+	PRINT_SIZE(uffdio_rwprotect);
+	PRINT_SIZE(uffdio_set_mode);
 
 	return 0;
 }

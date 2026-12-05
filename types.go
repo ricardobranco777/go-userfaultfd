@@ -71,6 +71,18 @@ type UffdioMove struct {
 	Move int64  // Returns: Number of bytes moved, or negated error
 }
 
+// UffdioRwprotect is used with UFFDIO_RWPROTECT.
+type UffdioRwprotect struct {
+	Range UffdioRange // Range to change read-write protection
+	Mode  uint64      // Mode to change read-write protection: UFFDIO_RWPROTECT_MODE_RWP & UFFDIO_RWPROTECT_MODE_DONTWAKE
+}
+
+// UffdioSetMode is used with UFFDIO_SET_MODE.
+type UffdioSetMode struct {
+	Enable  uint64 // Features to enable: UFFD_FEATURE_RWP_ASYNC
+	Disable uint64 // Features to disable: UFFD_FEATURE_RWP_ASYNC
+}
+
 type UffdMsg struct {
 	Event uint8
 	_     [7]byte // padding

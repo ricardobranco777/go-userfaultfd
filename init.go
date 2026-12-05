@@ -20,6 +20,8 @@ var (
 	HaveIoctlContinue     bool
 	HaveIoctlMove         bool
 	HaveIoctlPoison       bool
+	HaveIoctlRWProtect    bool
+	HaveIoctlSetMode      bool
 	HaveIoctlWriteProtect bool
 )
 
@@ -38,6 +40,12 @@ func init() {
 	}
 	if UFFDIO_POISON != 0 {
 		HaveIoctlPoison = true
+	}
+	if UFFDIO_RWPROTECT != 0 {
+		HaveIoctlRWProtect = true
+	}
+	if UFFDIO_SET_MODE != 0 {
+		HaveIoctlSetMode = true
 	}
 	if UFFDIO_WRITEPROTECT != 0 {
 		HaveIoctlWriteProtect = true

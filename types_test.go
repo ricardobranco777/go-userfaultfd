@@ -21,6 +21,8 @@ func TestStructSizes(t *testing.T) {
 		{"UffdioPoison", unsafe.Sizeof(UffdioPoison{}), 32},
 		{"UffdioRange", unsafe.Sizeof(UffdioRange{}), 16},
 		{"UffdioRegister", unsafe.Sizeof(UffdioRegister{}), 32},
+		{"UffdioRwprotect", unsafe.Sizeof(UffdioRwprotect{}), 24},
+		{"UffdioSetMode", unsafe.Sizeof(UffdioSetMode{}), 16},
 		{"UffdioWriteprotect", unsafe.Sizeof(UffdioWriteprotect{}), 24},
 		{"UffdioZeropage", unsafe.Sizeof(UffdioZeropage{}), 32},
 		{"UffdMsgPagefault", unsafe.Sizeof(UffdMsgPagefault{}), 24},

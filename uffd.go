@@ -121,6 +121,16 @@ func (u *Uffd) Register(start uintptr, length int, mode int) (*UffdioRegister, e
 	return Register(u.File.Fd(), start, length, mode)
 }
 
+// RWProtect enables/disables read-write protection.
+func (u *Uffd) RWProtect(start uintptr, length int, mode int) error {
+	return RWProtect(u.File.Fd(), start, length, mode)
+}
+
+// SetMode toggles asynchronous mode for features at runtime.
+func (u *Uffd) SetMode(enable, disable uint64) error {
+	return SetMode(u.File.Fd(), enable, disable)
+}
+
 // Unregister unregisters a previously registered range.
 func (u *Uffd) Unregister(start uintptr, length int) error {
 	return Unregister(u.File.Fd(), start, length)

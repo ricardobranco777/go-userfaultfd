@@ -26,6 +26,14 @@ package userfaultfd
 #define UFFDIO_WRITEPROTECT	0
 #define _UFFDIO_WRITEPROTECT	-1
 #endif
+#ifndef UFFDIO_RWPROTECT
+#define UFFDIO_RWPROTECT	0
+#define _UFFDIO_RWPROTECT	-1
+#endif
+#ifndef UFFDIO_SET_MODE
+#define UFFDIO_SET_MODE		0
+#define _UFFDIO_SET_MODE	-1
+#endif
 #ifndef USERFAULTFD_IOC_NEW
 #define USERFAULTFD_IOC_NEW	0
 #endif
@@ -49,6 +57,8 @@ const (
 	UFFDIO_WRITEPROTECT = C.UFFDIO_WRITEPROTECT
 	UFFDIO_CONTINUE     = C.UFFDIO_CONTINUE
 	UFFDIO_POISON       = C.UFFDIO_POISON
+	UFFDIO_RWPROTECT    = C.UFFDIO_RWPROTECT
+	UFFDIO_SET_MODE     = C.UFFDIO_SET_MODE
 	USERFAULTFD_IOC_NEW = C.USERFAULTFD_IOC_NEW
 	// Used to check available Ioctls
 	_UFFDIO_API          = C._UFFDIO_API
@@ -61,6 +71,8 @@ const (
 	_UFFDIO_WRITEPROTECT = C._UFFDIO_WRITEPROTECT
 	_UFFDIO_CONTINUE     = C._UFFDIO_CONTINUE
 	_UFFDIO_POISON       = C._UFFDIO_POISON
+	_UFFDIO_RWPROTECT    = C._UFFDIO_RWPROTECT
+	_UFFDIO_SET_MODE     = C._UFFDIO_SET_MODE
 )
 
 // UFFDIO_API features
@@ -82,6 +94,8 @@ const (
 	UFFD_FEATURE_POISON                         // 1 << 14
 	UFFD_FEATURE_WP_ASYNC                       // 1 << 15
 	UFFD_FEATURE_MOVE                           // 1 << 16
+	UFFD_FEATURE_RWP                            // 1 << 17
+	UFFD_FEATURE_RWP_ASYNC                      // 1 << 18
 )
 
 // userfaultfd events
@@ -98,6 +112,7 @@ const (
 	UFFD_PAGEFAULT_FLAG_WRITE = 1 << iota // 1 << 0
 	UFFD_PAGEFAULT_FLAG_WP                // 1 << 1
 	UFFD_PAGEFAULT_FLAG_MINOR             // 1 << 2
+	UFFD_PAGEFAULT_FLAG_RWP               // 1 << 3
 )
 
 // UFFDIO_CONTINUE(2) ioctl mode
@@ -128,6 +143,13 @@ const (
 	UFFDIO_REGISTER_MODE_MISSING = 1 << iota // 1 << 0
 	UFFDIO_REGISTER_MODE_WP                  // 1 << 1
 	UFFDIO_REGISTER_MODE_MINOR               // 1 << 2
+	UFFDIO_REGISTER_MODE_RWP                 // 1 << 3
+)
+
+// UFFDIO_RWPROTECT(2) ioctl mode
+const (
+	UFFDIO_RWPROTECT_MODE_RWP      = 1 << iota // 1 << 0
+	UFFDIO_RWPROTECT_MODE_DONTWAKE             // 1 << 1
 )
 
 // UFFDIO_WRITEPROTECT(2) ioctl mode

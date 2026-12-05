@@ -117,6 +117,33 @@ func Register(fd uintptr, start uintptr, length int, mode int) (*UffdioRegister,
 	return reg, nil
 }
 
+// RWProtect enables or disables read-write protection on a range.
+// Requires the range to be registered with UFFDIO_REGISTER_MODE_RWP.
+func RWProtect(fd uintptr, start uintptr, length int, mode int) error {
+	if !HaveIoctlRWProtect {
+		return ErrMissingIoctl
+	}
+	rwp := &UffdioRwprotect{Range: UffdioRange{Start: uint64(start), Len: uint64(length)}, Mode: uint64(mode)}
+	if err := ioctl(fd, UFFDIO_RWPROTECT, unsafe.Pointer(rwp)); err != nil {
+		return err
+	}
+	return nil
+}
+
+// SetMode toggles asynchronous mode for features at runtime.
+// Currently only UFFD_FEATURE_RWP_ASYNC is supported by the kernel.
+// Setting the same bit in both enable and disable is invalid.
+func SetMode(fd uintptr, enable, disable uint64) error {
+	if !HaveIoctlSetMode {
+		return ErrMissingIoctl
+	}
+	m := &UffdioSetMode{Enable: enable, Disable: disable}
+	if err := ioctl(fd, UFFDIO_SET_MODE, unsafe.Pointer(m)); err != nil {
+		return err
+	}
+	return nil
+}
+
 // Unregister unregisters a previously registered range.
 func Unregister(fd uintptr, start uintptr, length int) error {
 	r := &UffdioRange{Start: uint64(start), Len: uint64(length)}

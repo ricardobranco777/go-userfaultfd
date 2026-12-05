@@ -302,3 +302,183 @@ func TestUffdWithLocalFile(t *testing.T) {
 		t.Fatalf("content mismatch: expected %x got %x", expectedHash, actualHash)
 	}
 }
+
+// setupRWP creates a Uffd with the given features and a populated anonymous
+// page registered with UFFDIO_REGISTER_MODE_RWP.
+func setupRWP(t *testing.T, features uint64) (*Uffd, []byte) {
+	t.Helper()
+
+	if !HaveIoctlRWProtect {
+		t.Skip("UFFDIO_RWPROTECT not available")
+	}
+
+	u, err := New(flags, features)
+	if err != nil {
+		if errors.Is(err, ErrUnsupportedFeature) {
+			t.Skipf("features 0x%x not supported by kernel", features)
+		}
+		t.Fatalf("New failed: %v", err)
+	}
+	t.Cleanup(func() { u.Close() })
+
+	mem, err := unix.Mmap(-1, 0, pageSize, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_PRIVATE|unix.MAP_ANONYMOUS)
+	if err != nil {
+		t.Fatalf("mmap failed: %v", err)
+	}
+	t.Cleanup(func() { unix.Munmap(mem) })
+
+	// Populate the page so protection applies to a present PTE
+	mem[0] = 0x42
+
+	addr := uintptr(unsafe.Pointer(&mem[0]))
+	reg, err := u.Register(addr, pageSize, UFFDIO_REGISTER_MODE_RWP)
+	if err != nil {
+		t.Fatalf("Register (RWP) failed: %v", err)
+	}
+	t.Cleanup(func() { _ = u.Unregister(addr, pageSize) })
+
+	if reg.Ioctls&(1<<_UFFDIO_RWPROTECT) == 0 {
+		t.Fatalf("UFFDIO_RWPROTECT not available for registered range: ioctls=%#x", reg.Ioctls)
+	}
+
+	return u, mem
+}
+
+// startReader reads mem[0] in a goroutine, expecting it to block on a RWP fault.
+// A cleanup ensures the goroutine is released before mem is unmapped.
+func startReader(t *testing.T, u *Uffd, mem []byte) <-chan byte {
+	t.Helper()
+
+	done := make(chan byte, 1)
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		done <- mem[0]
+	}()
+	t.Cleanup(func() {
+		_ = u.RWProtect(uintptr(unsafe.Pointer(&mem[0])), pageSize, 0)
+		<-finished
+	})
+	return done
+}
+
+func TestRWProtect(t *testing.T) {
+	u, mem := setupRWP(t, UFFD_FEATURE_RWP)
+	addr := uintptr(unsafe.Pointer(&mem[0]))
+
+	if err := u.RWProtect(addr, pageSize, UFFDIO_RWPROTECT_MODE_RWP); err != nil {
+		t.Fatalf("RWProtect (enable) failed: %v", err)
+	}
+
+	// A read access must now deliver a RWP fault
+	done := startReader(t, u, mem)
+
+	msg, err := u.ReadMsgTimeout(5000)
+	if err != nil {
+		t.Fatalf("ReadMsgTimeout failed: %v", err)
+	}
+	if msg.Event != UFFD_EVENT_PAGEFAULT {
+		t.Fatalf("unexpected event: %#x", msg.Event)
+	}
+	pf := msg.GetPagefault()
+	if pf.Flags&UFFD_PAGEFAULT_FLAG_RWP == 0 {
+		t.Errorf("expected UFFD_PAGEFAULT_FLAG_RWP in flags, got %#x", pf.Flags)
+	}
+	if pf.Flags&UFFD_PAGEFAULT_FLAG_WRITE != 0 {
+		t.Errorf("unexpected UFFD_PAGEFAULT_FLAG_WRITE for read fault: %#x", pf.Flags)
+	}
+	if uintptr(pf.Address)&^uintptr(pageSize-1) != addr {
+		t.Errorf("fault address %#x not in page %#x", pf.Address, addr)
+	}
+
+	// Remove protection, which also wakes the faulting thread
+	if err := u.RWProtect(addr, pageSize, 0); err != nil {
+		t.Fatalf("RWProtect (disable) failed: %v", err)
+	}
+
+	select {
+	case b := <-done:
+		if b != 0x42 {
+			t.Errorf("unexpected content after unprotect: got %#x, want 0x42", b)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("faulting thread was not woken up")
+	}
+}
+
+func TestRWProtectAsync(t *testing.T) {
+	u, mem := setupRWP(t, UFFD_FEATURE_RWP|UFFD_FEATURE_RWP_ASYNC)
+	addr := uintptr(unsafe.Pointer(&mem[0]))
+
+	if err := u.RWProtect(addr, pageSize, UFFDIO_RWPROTECT_MODE_RWP); err != nil {
+		t.Fatalf("RWProtect (enable) failed: %v", err)
+	}
+
+	// In async mode the kernel resolves the fault without notifying us
+	if mem[0] != 0x42 {
+		t.Errorf("unexpected content: got %#x, want 0x42", mem[0])
+	}
+
+	if _, err := u.ReadMsgTimeout(0); !errors.Is(err, unix.EAGAIN) {
+		t.Errorf("expected no pending message (EAGAIN), got %v", err)
+	}
+}
+
+func TestSetMode(t *testing.T) {
+	if !HaveIoctlSetMode {
+		t.Skip("UFFDIO_SET_MODE not available")
+	}
+
+	u, mem := setupRWP(t, UFFD_FEATURE_RWP)
+	addr := uintptr(unsafe.Pointer(&mem[0]))
+
+	if !u.HasIoctl(_UFFDIO_SET_MODE) {
+		t.Fatalf("UFFDIO_SET_MODE not advertised: ioctls=%#x", u.Ioctls())
+	}
+
+	// Setting the same bit in both enable and disable is invalid
+	if err := u.SetMode(UFFD_FEATURE_RWP_ASYNC, UFFD_FEATURE_RWP_ASYNC); !errors.Is(err, unix.EINVAL) {
+		t.Errorf("SetMode(enable&disable) expected EINVAL, got %v", err)
+	}
+
+	// Switch to async: access to protected page resolves without a message
+	if err := u.SetMode(UFFD_FEATURE_RWP_ASYNC, 0); err != nil {
+		t.Fatalf("SetMode (enable async) failed: %v", err)
+	}
+	if err := u.RWProtect(addr, pageSize, UFFDIO_RWPROTECT_MODE_RWP); err != nil {
+		t.Fatalf("RWProtect failed: %v", err)
+	}
+	if mem[0] != 0x42 {
+		t.Errorf("unexpected content: got %#x, want 0x42", mem[0])
+	}
+	if _, err := u.ReadMsgTimeout(0); !errors.Is(err, unix.EAGAIN) {
+		t.Errorf("expected no pending message (EAGAIN), got %v", err)
+	}
+
+	// Switch back to sync: access to protected page delivers a message
+	if err := u.SetMode(0, UFFD_FEATURE_RWP_ASYNC); err != nil {
+		t.Fatalf("SetMode (disable async) failed: %v", err)
+	}
+	if err := u.RWProtect(addr, pageSize, UFFDIO_RWPROTECT_MODE_RWP); err != nil {
+		t.Fatalf("RWProtect failed: %v", err)
+	}
+
+	done := startReader(t, u, mem)
+
+	msg, err := u.ReadMsgTimeout(5000)
+	if err != nil {
+		t.Fatalf("ReadMsgTimeout failed: %v", err)
+	}
+	if msg.Event != UFFD_EVENT_PAGEFAULT || msg.GetPagefault().Flags&UFFD_PAGEFAULT_FLAG_RWP == 0 {
+		t.Errorf("expected RWP pagefault, got event %#x flags %#x", msg.Event, msg.GetPagefault().Flags)
+	}
+
+	if err := u.RWProtect(addr, pageSize, 0); err != nil {
+		t.Fatalf("RWProtect (disable) failed: %v", err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("faulting thread was not woken up")
+	}
+}
