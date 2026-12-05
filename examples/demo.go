@@ -87,7 +87,7 @@ func faultHandler(u *userfaultfd.Uffd, pageSize int) {
 		fmt.Printf("\nfault_handler_thread():\n")
 		fmt.Printf("    UFFD_EVENT_PAGEFAULT event: flags = %x; address = %x\n", pf.Flags, pf.Address)
 
-		for i := 0; i < pageSize; i++ {
+		for i := range pageSize {
 			page[i] = ch
 		}
 		ch++
