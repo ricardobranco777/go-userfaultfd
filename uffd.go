@@ -47,7 +47,7 @@ func New(flags int, features uint64) (*Uffd, error) {
 		if api.Features&features != features {
 			return nil, ErrUnsupportedFeature
 		}
-		if file, err = Open(flags); err != nil {
+		if file, err = Open(flags | unix.O_NONBLOCK); err != nil {
 			return nil, err
 		}
 		if api, err = ApiHandshake(file.Fd(), features); err != nil {
