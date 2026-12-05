@@ -11,6 +11,7 @@ gen:
 
 test:
 	$(GO) test -v
+	$(GO) test -race -count=1
 	$(GO) vet
 	staticcheck
 	gofmt -s -l .
