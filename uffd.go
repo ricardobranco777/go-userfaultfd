@@ -31,19 +31,27 @@ type Uffd struct {
 // New creates a new userfaultfd and performs the two-step API handshake.
 // Returns an *Uffd or an error.
 func New(flags int, features uint64) (*Uffd, error) {
-	// Force O_NONBLOCK so the file is registered with the runtime poller
-	file, err := Open(flags | unix.O_NONBLOCK)
+	// The handshake is done on the raw fd, and only then is it wrapped in an
+	// os.File. Older kernels report EPOLLERR for a userfaultfd that hasn't
+	// completed UFFDIO_API, and if it is registered with the runtime poller
+	// before that, the poller latches the error and all later waits fail
+	// with "not pollable". This also avoids File.Fd(), which would put the
+	// fd back into blocking mode.
+	//
+	// O_NONBLOCK is forced so os.NewFile registers it with the poller.
+	fd, err := openFd(flags | unix.O_NONBLOCK)
 	if err != nil {
 		return nil, err
 	}
 
-	api, err := ApiHandshake(file.Fd(), 0)
+	api, err := ApiHandshake(fd, 0)
 	if err != nil {
-		file.Close()
+		unix.Close(int(fd))
 		return nil, err
 	}
 
 	if api.Api != UFFD_API {
+		unix.Close(int(fd))
 		return nil, ErrInvalidApi
 	}
 
@@ -53,21 +61,21 @@ func New(flags int, features uint64) (*Uffd, error) {
 	// queries features availability and reopened before the second UFFDIO_API operation that
 	// actually enables the desired features.
 	if features != 0 {
-		file.Close()
+		unix.Close(int(fd))
 		if api.Features&features != features {
 			return nil, ErrUnsupportedFeature
 		}
-		if file, err = Open(flags | unix.O_NONBLOCK); err != nil {
+		if fd, err = openFd(flags | unix.O_NONBLOCK); err != nil {
 			return nil, err
 		}
-		if api, err = ApiHandshake(file.Fd(), features); err != nil {
-			file.Close()
+		if api, err = ApiHandshake(fd, features); err != nil {
+			unix.Close(int(fd))
 			return nil, err
 		}
 	}
 
 	return &Uffd{
-		File: file,
+		File: os.NewFile(fd, "userfaultfd"),
 		api:  api,
 	}, nil
 }

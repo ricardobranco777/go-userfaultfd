@@ -23,29 +23,38 @@ func ioctl(fd uintptr, op uintptr, arg unsafe.Pointer) error {
 // It prefers the userfaultfd(2) syscall but falls back to /dev/userfaultfd
 // if the syscall is unavailable or returns ENOSYS/EPERM.
 func Open(flags int) (*os.File, error) {
+	fd, err := openFd(flags)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(fd, "userfaultfd"), nil
+}
+
+// openFd is like Open but returns the raw file descriptor.
+func openFd(flags int) (uintptr, error) {
 	fd, _, errno := unix.Syscall(uintptr(unix.SYS_USERFAULTFD), uintptr(flags), 0, 0)
 	if errno == 0 {
-		return os.NewFile(fd, "userfaultfd"), nil
+		return fd, nil
 	}
 
 	// Fallback only for specific expected errors.
 	if !HaveDevUserfaultfd || errno != unix.ENOSYS && errno != unix.EPERM {
-		return nil, os.NewSyscallError("userfaultfd", errno)
+		return 0, os.NewSyscallError("userfaultfd", errno)
 	}
 
 	// Try /dev/userfaultfd
 	dev, err := os.OpenFile("/dev/userfaultfd", os.O_RDWR, 0)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	defer dev.Close()
 
 	fd, _, errno = unix.Syscall(unix.SYS_IOCTL, dev.Fd(), uintptr(USERFAULTFD_IOC_NEW), uintptr(flags))
 	if errno != 0 {
-		return nil, os.NewSyscallError("ioctl(USERFAULTFD_IOC_NEW)", errno)
+		return 0, os.NewSyscallError("ioctl(USERFAULTFD_IOC_NEW)", errno)
 	}
 
-	return os.NewFile(fd, "userfaultfd"), nil
+	return fd, nil
 }
 
 // ApiHandshake negotiates the userfaultfd API version and features.
