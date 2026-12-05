@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"testing"
+	"time"
 )
 
 func TestServe(t *testing.T) {
@@ -27,7 +28,18 @@ func TestServe(t *testing.T) {
 	if err != nil {
 		t.Skipf("Serve unavailable: %v", err)
 	}
-	defer cleanup()
+	defer func() {
+		done := make(chan error, 1)
+		go func() { done <- cleanup() }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("cleanup failed: %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Error("cleanup did not return: Serve goroutine still running")
+		}
+	}()
 
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		t.Fatalf("seek failed: %v", err)

@@ -11,7 +11,8 @@ import (
 
 // Serve creates an anonymous page-fault-backed mapping,
 // registers it with UFFD, and starts a goroutine to serve page faults.
-// It returns the mapping []byte, a cleanup function that waits for Serve to exit
+// It returns the mapping []byte and a cleanup function that stops the goroutine,
+// waits for it to exit and unmaps the memory, returning any error from Serve.
 func Serve(r io.ReaderAt, size int) ([]byte, func() error, error) {
 	u, err := New(UFFD_USER_MODE_ONLY, 0)
 	if err != nil {
@@ -34,15 +35,18 @@ func Serve(r io.ReaderAt, size int) ([]byte, func() error, error) {
 		return nil, nil, err
 	}
 
+	errc := make(chan error, 1)
 	go func() {
-		_ = u.Serve(start, r)
+		errc <- u.Serve(start, r)
 	}()
 
 	cleanup := func() error {
 		_ = u.Unregister(start, length)
-		_ = unix.Munmap(mem)
+		// Closing wakes up Serve, which returns nil once closed
 		_ = u.Close()
-		return nil
+		err := <-errc
+		_ = unix.Munmap(mem)
+		return err
 	}
 
 	return mem[:size], cleanup, nil

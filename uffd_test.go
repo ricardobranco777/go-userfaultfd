@@ -482,3 +482,100 @@ func TestSetMode(t *testing.T) {
 		t.Fatal("faulting thread was not woken up")
 	}
 }
+
+func TestCloseWakesReader(t *testing.T) {
+	u, err := New(flags, 0)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := u.ReadMsg()
+		done <- err
+	}()
+
+	// Give the reader time to block in the poller
+	time.Sleep(20 * time.Millisecond)
+	if err := u.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, os.ErrClosed) {
+			t.Errorf("expected os.ErrClosed, got %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("reader still blocked after Close")
+	}
+}
+
+func TestUseAfterClose(t *testing.T) {
+	u, err := New(flags, 0)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	if err := u.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+
+	if err := u.Close(); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("second Close: expected os.ErrClosed, got %v", err)
+	}
+	if fd := u.Fd(); fd != -1 {
+		t.Errorf("Fd after Close: expected -1, got %d", fd)
+	}
+	if _, err := u.ReadMsgTimeout(0); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("ReadMsgTimeout after Close: expected os.ErrClosed, got %v", err)
+	}
+	if err := u.Wake(0, pageSize); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("Wake after Close: expected os.ErrClosed, got %v", err)
+	}
+}
+
+func TestReadMsgTimeoutZeroPending(t *testing.T) {
+	u, err := New(flags, 0)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	defer u.Close()
+
+	mem, err := unix.Mmap(-1, 0, pageSize, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_PRIVATE|unix.MAP_ANONYMOUS)
+	if err != nil {
+		t.Fatalf("mmap failed: %v", err)
+	}
+	defer unix.Munmap(mem)
+
+	addr := uintptr(unsafe.Pointer(&mem[0]))
+	if _, err := u.Register(addr, pageSize, UFFDIO_REGISTER_MODE_MISSING); err != nil {
+		t.Fatalf("Register failed: %v", err)
+	}
+	defer u.Unregister(addr, pageSize)
+
+	// Trigger a missing fault; resolved by Zeropage below
+	done := make(chan byte, 1)
+	go func() {
+		done <- mem[0]
+	}()
+	defer func() {
+		// Ensure the reader is released before unmapping
+		_, _ = u.Zeropage(addr, pageSize, 0)
+		<-done
+	}()
+
+	// A non-blocking read must return the pending message
+	var msg *UffdMsg
+	for range 100 {
+		if msg, err = u.ReadMsgTimeout(0); !errors.Is(err, unix.EAGAIN) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatalf("ReadMsgTimeout(0) failed: %v", err)
+	}
+	if msg.Event != UFFD_EVENT_PAGEFAULT {
+		t.Errorf("unexpected event: %#x", msg.Event)
+	}
+}
